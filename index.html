@@ -445,7 +445,11 @@ async function loadInfo(key,kind,it){
 const awPt=s=>String(s).replace(/Nominated for/g,'Indicado a').replace(/Won/g,'Ganhou').replace(/Primetime Emmys?/g,'Emmys Primetime').replace(/nominations?/g,'indicações').replace(/wins?/g,'vitórias').replace(/ total/g,' no total').replace(/ &/g,' e');
 function openItem(t,id){openRef={t,id};drawModal();ensureInfo()}
 function openPv(k){openRef={t:'pv',k};drawModal();ensureInfo()}
-function addPv(k){const p=PV[k];if(!p)return;if(p.t==='mv')addMovieObj(p);else addTmdbTv(p.id)}
+function addPv(k){const p=PV[k];if(!p)return;if(p.t==='mv')addMovieObj(p);else return addTmdbTv(p.id)}
+function libId(p){if(p.t==='mv')return S.movies[p.id]?p.id:null;const s=shows().find(s=>s.tmdb==p.id)||shows().find(s=>norm(s.name)===norm(p.name)&&(!s.year||!p.year||Math.abs(+s.year-+p.year)<=1));return s?s.id:null}
+async function pvAct(k,act,n){const p=PV[k];if(!p)return;await addPv(k);const id=libId(p);if(id==null)return;
+ if(act==='seen')S.movies[id].watched=Date.now();else if(act==='fav')S.fav[p.t+':'+id]=Date.now();else if(act==='my')(p.t==='tv'?S.shows:S.movies)[id].my=n;
+ save();render()}
 async function ensureInfo(){const r=openRef;if(!r)return;let it,key,kind;
   if(r.t==='pv'){it=PV[r.k];key=r.k;kind=it&&it.t}else{it=r.t==='tv'?S.shows[r.id]:S.movies[r.id];key=r.t+':'+r.id;kind=r.t}
   if(!it)return;const cur=JSON.stringify(openRef);await loadInfo(key,kind,it);if(JSON.stringify(openRef)===cur)drawModal()}
@@ -473,13 +477,16 @@ function infoHtml(key,kind,it,lib){
   h+=`<div class="mut" style="font-size:12px">A nota do <b>público</b> do Rotten Tomatoes não é liberada por nenhuma API gratuita; use o botão acima para ver no site. Aqui o público vem do TMDB e do IMDb.</div>`;
   return h}
 function drawModal(){if(!openRef)return;const old=$('.modal'),st=old?old.scrollTop:0;let it,key,kind,lib=true,id;
+ if(openRef.t==='pv'&&PV[openRef.k]){const p=PV[openRef.k],l=libId(p);if(l!=null){openRef={t:p.t,id:l};setTimeout(ensureInfo)}}
  if(openRef.t==='pv'){it=PV[openRef.k];key=openRef.k;kind=it&&it.t;lib=false}else{id=openRef.id;kind=openRef.t;it=kind==='tv'?S.shows[id]:S.movies[id];key=kind+':'+id}
  if(!it){closeModal();return}
  const inf=INFO[key],bd=inf?.backdrop||it.backdrop||'';
  let acts='',body='';
  const mine=lib?`<div class="kv" style="margin:10px 0"><b>Minha nota</b><span class="stars">${[1,2,3,4,5].map(n=>`<button class="${(it.my||0)>=n?'on':''}" onclick="setMy('${kind}',${id},${n})">★</button>`).join('')}</span></div>`:'';
- if(!lib){const inl=inLib(it);acts=inl?'<span class="tag">Já está na sua lista</span>':`<button class="btn red" onclick="addPv('${it.k}')">+ Minha lista</button>`;
-  body=`<div class="meta">${kind==='tv'?'Série':'Filme'}${it.year?' · '+it.year:''}${inf?.runtime?' · '+inf.runtime+' min':''}${inf?.seasons?' · '+inf.seasons+' temporada(s)':''}</div><p>${esc(inf?.overview||it.summary)}</p><div class="acts">${acts}</div>`+infoHtml(key,kind,it,false)}
+ if(!lib){const k=it.k;
+  acts=`<button class="btn red" onclick="addPv('${k}')">+ Minha lista</button>${kind==='mv'?`<button class="btn" onclick="pvAct('${k}','seen')">Marcar como assistido</button>`:''}<button class="btn sec" onclick="pvAct('${k}','fav')">♡ Favoritar</button>`;
+  body=`<div class="meta">${kind==='tv'?'Série':'Filme'}${it.year?' · '+it.year:''}${inf?.runtime?' · '+inf.runtime+' min':''}${inf?.seasons?' · '+inf.seasons+' temporada(s)':''}</div><p>${esc(inf?.overview||it.summary)}</p>
+  <div class="kv" style="margin:10px 0"><b>Minha nota</b><span class="stars">${[1,2,3,4,5].map(n=>`<button onclick="pvAct('${k}','my',${n})">★</button>`).join('')}</span></div><div class="acts">${acts}</div>`+infoHtml(key,kind,it,false)}
  else if(kind==='tv'){const se={};it.episodes.forEach(e=>(se[e.season]??=[]).push(e));
   const favB=`<button class="btn sec" onclick="fav('tv',${id})">${isFav('tv',id)?'♥ Favorito':'♡ Favoritar'}</button>`;
   body=`<div class="meta">Série${it.year?' · '+it.year:''} · ${esc(it.network)} · ${esc(it.status)}${it.runtime?' · '+it.runtime+' min':''} · ${showStatus(it)}</div><div class="bar" style="margin:0 0 12px"><i style="width:${prog(it)*100}%"></i></div>
