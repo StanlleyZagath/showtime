@@ -212,6 +212,7 @@ async function addTmdbTv(tid){
 
 /* ---------- ações ---------- */
 function toggle(sid,eid){const sh=S.shows[sid];if(sh.watched[eid])delete sh.watched[eid];else sh.watched[eid]=Date.now();save();render()}
+function markSeason(sid,n){const sh=S.shows[sid];for(const e of sh.episodes)if(e.season==n&&aired(e)&&!sh.watched[e.id])sh.watched[e.id]=Date.now();save();render()}
 function markUpTo(sid,eid){const sh=S.shows[sid];for(const e of sh.episodes){if(aired(e)&&!sh.watched[e.id])sh.watched[e.id]=Date.now();if(e.id==eid)break}save();render()}
 function toggleMovie(id){const m=S.movies[id];m.watched=m.watched?0:Date.now();save();render()}
 function fav(t,id){const k=t+':'+id;if(S.fav[k])delete S.fav[k];else S.fav[k]=Date.now();save();render()}
@@ -279,7 +280,7 @@ function applyF(items,t,def){const f=F[t];
   if(f.fav&&!isFav(typeOf(it),it.id))return false;
   if(f.status&&typeOf(it)==='tv'&&showStatus(it)!==f.status)return false;
   return true});
- const cmp={az:(a,b)=>a.name.localeCompare(b.name),year:(a,b)=>yr(b)-yr(a),my:(a,b)=>(b.my||0)-(a.my||0),score:(a,b)=>score(b)-score(a),rt:(a,b)=>rtScore(b)-rtScore(a)}[f.sort||def];
+ const cmp={new:(a,b)=>(b.added||0)-(a.added||0),old:(a,b)=>(a.added||0)-(b.added||0),az:(a,b)=>a.name.localeCompare(b.name),year:(a,b)=>yr(b)-yr(a),my:(a,b)=>(b.my||0)-(a.my||0),score:(a,b)=>score(b)-score(a),rt:(a,b)=>rtScore(b)-rtScore(a)}[f.sort||def];
  return cmp?l.sort(cmp):l}
 function keepFocus(){const el=document.activeElement;return el&&el.id==='fq'?el.selectionStart:null}
 
@@ -351,7 +352,7 @@ function vHome(){
    (want.length?rail('Filmes para ver',want.slice(0,40).map(movieCard).join(''),['Ver tudo',"go('movies')"]):'')+
    top.map(g=>{const l=all.filter(i=>(i.genres||[]).includes(g)&&todo(i)).sort((a,b)=>score(b)-score(a)).slice(0,25);return l.length?rail(`Porque você assiste ${g}`,l.map(anyCard).join('')):''}).join('')+
    (e?.trend?.length?rail('Em alta esta semana',e.trend.map(p=>pvCard(p)).join(''),['Explorar',"go('explore')"]):'')}
-function vShows(){const l=shows();return`<h1>Séries</h1><p class="sub">${l.length} séries que você acompanha.</p>`+(l.length?fbar('shows',l,{status:true})+(()=>{const r=applyF(l,'shows','az');return r.length?`<div class="grid">${r.map(showCard).join('')}</div><p class="mut">${r.length} resultado(s)${F.shows.sort==='rt'?' · *RT só aparece nos títulos que você já abriu':''}</p>`:'<div class="empty">Nada com esses filtros.</div>'})():`<div class="empty"><b>Nenhuma série ainda</b><button class="btn red" onclick="go('search')">Buscar séries</button></div>`)}
+function vShows(){const l=shows();return`<h1>Séries</h1><p class="sub">${l.length} séries que você acompanha.</p>`+(l.length?fbar('shows',l,{status:true,sorts:[['new','Adicionadas: mais recentes'],['old','Adicionadas: mais antigas'],['az','A → Z'],['year','Ano (mais novo)'],['my','Minha nota'],['score','Nota geral'],['rt','Rotten Tomatoes*']]})+(()=>{const r=applyF(l,'shows','new');return r.length?`<div class="grid">${r.map(showCard).join('')}</div><p class="mut">${r.length} resultado(s)${F.shows.sort==='rt'?' · *RT só aparece nos títulos que você já abriu':''}</p>`:'<div class="empty">Nada com esses filtros.</div>'})():`<div class="empty"><b>Nenhuma série ainda</b><button class="btn red" onclick="go('search')">Buscar séries</button></div>`)}
 let mf='want';
 function vMovies(){const all=movies(),l=all.filter(m=>mf==='want'?!m.watched:m.watched);
  const r=applyF(l,'movies','').sort(F.movies.sort?()=>0:(a,b)=>(b.watched||b.added)-(a.watched||a.added));
@@ -367,26 +368,31 @@ function vHist(){const h=history().slice(0,150);if(!h.length)return`<h1>Históri
 function vCal(){const up=[];shows().forEach(sh=>sh.episodes.forEach(e=>{if(e.airdate&&e.airdate>=today())up.push({sh,e})}));up.sort((a,b)=>a.e.airdate.localeCompare(b.e.airdate));
  let last='';return`<h1>Calendário</h1><p class="sub">Próximos episódios.</p>`+(up.length?up.slice(0,80).map(({sh,e})=>{const h=e.airdate!==last?`<h2 style="font-size:17px;margin:24px 0 4px">${fmt(e.airdate)}</h2>`:'';last=e.airdate;
   return h+`<div class="row" style="cursor:pointer" onclick="openItem('tv',${sh.id})">${sh.image?img(sh.image):'<div class="ph"></div>'}<div class="i"><b>${esc(sh.name)}</b><span class="mut">${code(e)} · ${esc(e.name)}</span></div></div>`}).join(''):`<div class="empty"><b>Sem lançamentos</b>Nenhum episódio futuro nas séries que você segue.</div>`)}
-let sType='tv',q='',tres=[],mres=[];
+let sType='all',q='',tres=[],mres=[];
 function vSearch(){const f=F.search;return`<h1>Buscar</h1><p class="sub">Encontre séries e filmes.</p>
- <div class="seg"><button class="${sType==='tv'?'on':''}" onclick="sType='tv';render()">Séries</button><button class="${sType==='mv'?'on':''}" onclick="sType='mv';render()">Filmes</button></div>
- <input type="search" id="q" placeholder="${sType==='tv'?'Buscar séries':'Buscar filmes'}" value="${esc(q)}">
+ <div class="seg">${[['all','Todos'],['tv','Séries'],['mv','Filmes']].map(([k,l])=>`<button class="${sType===k?'on':''}" onclick="sType='${k}';render()">${l}</button>`).join('')}</div>
+ <input type="search" id="q" placeholder="${{all:'Buscar séries e filmes',tv:'Buscar séries',mv:'Buscar filmes'}[sType]}" value="${esc(q)}">
  <div class="fbar" style="margin-top:12px"><select class="${f.dec?'act':''}" onchange="setF('search','dec',this.value)"><option value="">Qualquer época</option>${['2020s','2010s','2000s','1990s','1980s','1970s'].map(d=>`<option ${f.dec===d?'selected':''}>${d}</option>`).join('')}</select>
  <button class="chip ${f.hide?'on':''}" onclick="setF('search','hide')">Ocultar o que já está na lista</button></div><div id="res">${resHtml()}</div>`}
+function tvRow(r){const s=r.show,has=S.shows[s.id];return`<div class="row">${s.image?img(s.image.medium):'<div class="ph"></div>'}<div class="i"><b>${esc(s.name)}</b><span class="mut">${sType==='all'?'Série · ':''}${esc((s.premiered||'').slice(0,4))} ${esc(s.network?.name||s.webChannel?.name||'')} ${esc((s.genres||[]).slice(0,3).map(g=>GT[g]||g).join(', '))}</span></div>${has?'<span class="tag">Na lista</span>':`<button class="btn sm" onclick="this.textContent='…';addShow(${s.id})">Seguir</button>`}</div>`}
+function mvRow(r){const has=S.movies[r.id],p=pvOf(r,'mv');return`<div class="row" style="cursor:pointer" onclick="openPv('${p.k}')">${r.poster_path?img(IMG+'w154'+r.poster_path):'<div class="ph"></div>'}<div class="i"><b>${esc(r.title)}</b><span class="mut">${sType==='all'?'Filme · ':''}${esc((r.release_date||'').slice(0,4))}${r.vote_average?` · ⭐ ${r.vote_average.toFixed(1)}`:''}</span></div>${has?'<span class="tag">Na lista</span>':`<button class="btn sm" onclick="event.stopPropagation();addMovie(${r.id})">Quero ver</button>`}</div>`}
 function resHtml(){const f=F.search;
- if(sType==='mv'&&!S.tmdb)return`<div class="note" style="margin-top:16px"><b style="color:#fff">Para buscar filmes, adicione sua chave do TMDB.</b><br>É grátis: crie uma conta em <a href="https://www.themoviedb.org/signup" target="_blank" rel="noopener">themoviedb.org</a>, vá em Configurações → API e copie a "Chave da API". Cole em <a onclick="go('me')">Perfil</a>.</div>`;
- let l=sType==='tv'?tres:mres;
- const y=r=>sType==='tv'?(r.show.premiered||'').slice(0,4):(r.release_date||'').slice(0,4);
- l=l.filter(r=>{const id=sType==='tv'?r.show.id:r.id;if(f.hide&&(sType==='tv'?S.shows[id]:S.movies[id]))return false;if(f.dec){const yy=+y(r);if(!yy||Math.floor(yy/10)*10+'s'!==f.dec)return false}return true});
- if(!l.length)return q.length>1?`<div class="empty" style="margin-top:16px">Nada encontrado.</div>`:'';
- return l.map(r=>{if(sType==='tv'){const s=r.show,has=S.shows[s.id];return`<div class="row">${s.image?img(s.image.medium):'<div class="ph"></div>'}<div class="i"><b>${esc(s.name)}</b><span class="mut">${esc(y(r))} ${esc(s.network?.name||s.webChannel?.name||'')} ${esc((s.genres||[]).slice(0,3).map(g=>GT[g]||g).join(', '))}</span></div>${has?'<span class="tag">Na lista</span>':`<button class="btn sm" onclick="this.textContent='…';addShow(${s.id})">Seguir</button>`}</div>`}
-  const has=S.movies[r.id],p=pvOf(r,'mv');return`<div class="row" style="cursor:pointer" onclick="openPv('${p.k}')">${r.poster_path?img(IMG+'w154'+r.poster_path):'<div class="ph"></div>'}<div class="i"><b>${esc(r.title)}</b><span class="mut">${esc(y(r))}${r.vote_average?` · ⭐ ${r.vote_average.toFixed(1)}`:''}</span></div>${has?'<span class="tag">Na lista</span>':`<button class="btn sm" onclick="event.stopPropagation();addMovie(${r.id})">Quero ver</button>`}</div>`}).join('')}
-let tmr;
-function bindSearch(){const i=$('#q');if(!i)return;i.oninput=()=>{q=i.value;clearTimeout(tmr);tmr=setTimeout(async()=>{
-  if(q.length<2){tres=[];mres=[];$('#res').innerHTML=resHtml();return}
-  try{if(sType==='tv')tres=await(await fetch(`${TV}/search/shows?q=${encodeURIComponent(q)}`)).json();
-   else if(S.tmdb){const r=await fetch(`${TM}/search/movie?api_key=${encodeURIComponent(S.tmdb)}&language=pt-BR&query=${encodeURIComponent(q)}`);if(r.status===401){alert('Chave do TMDB inválida.');mres=[]}else mres=(await r.json()).results||[]}}catch(e){}
-  $('#res').innerHTML=resHtml()},350)}}
+ const note=sType!=='tv'&&!S.tmdb?`<div class="note" style="margin-top:16px"><b style="color:#fff">Para buscar filmes, adicione sua chave do TMDB.</b><br>É grátis: crie uma conta em <a href="https://www.themoviedb.org/signup" target="_blank" rel="noopener">themoviedb.org</a>, vá em Configurações → API e copie a "Chave da API". Cole em <a onclick="go('me')">Perfil</a>.</div>`:'';
+ const ok=(has,date)=>{if(f.hide&&has)return false;if(f.dec){const y=+(date||'').slice(0,4);if(!y||Math.floor(y/10)*10+'s'!==f.dec)return false}return true};
+ const tv=sType==='mv'?[]:tres.filter(r=>ok(S.shows[r.show.id],r.show.premiered)).map(r=>()=>tvRow(r));
+ const mv=sType==='tv'||!S.tmdb?[]:mres.filter(r=>ok(S.movies[r.id],r.release_date)).map(r=>()=>mvRow(r));
+ const l=[];for(let i=0;i<Math.max(tv.length,mv.length);i++){if(tv[i])l.push(tv[i]());if(mv[i])l.push(mv[i]())}
+ if(!l.length)return note||(q.length>1?`<div class="empty" style="margin-top:16px">Nada encontrado.</div>`:'');
+ return note+l.join('')}
+let tmr,sq=0;
+async function doSearch(){const n=++sq,term=q;
+ if(term.length<2){tres=[];mres=[]}else{
+  const tv=async()=>(await fetch(`${TV}/search/shows?q=${encodeURIComponent(term)}`)).json();
+  const mv=async()=>{if(!S.tmdb)return[];const r=await fetch(`${TM}/search/movie?api_key=${encodeURIComponent(S.tmdb)}&language=pt-BR&query=${encodeURIComponent(term)}`);if(r.status===401){alert('Chave do TMDB inválida.');return[]}return(await r.json()).results||[]};
+  const[a,b]=await Promise.all([tv().catch(()=>[]),mv().catch(()=>[])]);
+  if(n!==sq)return;tres=a;mres=b}
+ const el=$('#res');if(el)el.innerHTML=resHtml()}
+function bindSearch(){const i=$('#q');if(!i)return;i.oninput=()=>{q=i.value;clearTimeout(tmr);tmr=setTimeout(doSearch,350)}}
 function vMe(){let eps=0;shows().forEach(s=>s.episodes.forEach(e=>{if(seen(s,e))eps++}));const mv=movies().filter(m=>m.watched).length;const hrs=Math.round((eps*45+mv*110)/60);
  return`<h1>Perfil</h1><p class="sub">Suas estatísticas e dados.</p>
  <div class="stats"><div class="stat"><b>${shows().length}</b>séries</div><div class="stat"><b>${eps}</b>episódios vistos</div><div class="stat"><b>${mv}</b>filmes vistos</div><div class="stat"><b>~${hrs}h</b>assistidas</div></div>
@@ -478,8 +484,8 @@ function drawModal(){if(!openRef)return;const old=$('.modal'),st=old?old.scrollT
   const favB=`<button class="btn sec" onclick="fav('tv',${id})">${isFav('tv',id)?'♥ Favorito':'♡ Favoritar'}</button>`;
   body=`<div class="meta">Série${it.year?' · '+it.year:''} · ${esc(it.network)} · ${esc(it.status)}${it.runtime?' · '+it.runtime+' min':''} · ${showStatus(it)}</div><div class="bar" style="margin:0 0 12px"><i style="width:${prog(it)*100}%"></i></div>
   <p>${esc(inf?.overview||it.summary)}</p>${mine}<div class="acts">${favB}<button class="btn ghost" onclick="remove('tv',${id})">Deixar de seguir</button></div>`+infoHtml(key,'tv',it,true)+
-  Object.keys(se).map(s=>{const l=se[s];const pend=l.filter(e=>aired(e)&&!seen(it,e));return`<div class="sea"><span>Temporada ${s} <span class="mut">${l.filter(e=>seen(it,e)).length}/${l.length}</span></span>${pend.length?`<button class="btn sec sm" onclick="markUpTo(${id},${pend[pend.length-1].id})">Marcar toda</button>`:''}</div>`+
-   l.map(e=>`<div class="ep"><span class="n">E${e.number}</span><span class="nm">${esc(e.name)}<div class="mut">${fmt(e.airdate)}</div></span>${aired(e)?`<button class="chk ${seen(it,e)?'on':''}" onclick="toggle(${id},${e.id})" ondblclick="markUpTo(${id},${e.id})" title="Duplo clique: marcar tudo até aqui">✓</button>`:'<span class="tag">em breve</span>'}</div>`).join('')}).join('');
+  Object.keys(se).sort((a,b)=>b-a).map(s=>{const l=se[s];const pend=l.filter(e=>aired(e)&&!seen(it,e));return`<div class="sea"><span>Temporada ${s} <span class="mut">${l.filter(e=>seen(it,e)).length}/${l.length}</span></span>${pend.length?`<button class="btn sec sm" onclick="markSeason(${id},${s})">Marcar toda</button>`:''}</div>`+
+   [...l].reverse().map(e=>`<div class="ep"><span class="n">E${e.number}</span><span class="nm">${esc(e.name)}<div class="mut">${fmt(e.airdate)}</div></span>${aired(e)?`<button class="chk ${seen(it,e)?'on':''}" onclick="toggle(${id},${e.id})" ondblclick="markUpTo(${id},${e.id})" title="Duplo clique: marcar tudo até aqui">✓</button>`:'<span class="tag">em breve</span>'}</div>`).join('')}).join('');
  }else{
   const favB=`<button class="btn sec" onclick="fav('mv',${id})">${isFav('mv',id)?'♥ Favorito':'♡ Favoritar'}</button>`;
   body=`<div class="meta">Filme${it.year?' · '+it.year:''}${(inf?.runtime||it.runtime)?' · '+(inf?.runtime||it.runtime)+' min':''}${inf?.rated?' · '+esc(inf.rated):''}</div><p>${esc(inf?.overview||it.summary)}</p>${mine}
